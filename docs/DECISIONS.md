@@ -2394,6 +2394,46 @@ The password stopped working on 7 October, so the leftover string in git history
 **Source verification:** The CI log of the tests-only commit (`Failed: 3, Passed: 161, Total: 164`, the `23503` message naming `FK_Defects_TestRunResults_TestRunResultId`, line 193), the local runs (3 of 3, then `Passed: 159, Skipped: 5`), and the green tick on the fix commit in PR #119.
 
 ---
+### Decision 71: Deleting A Project Returns 409 When It Has Defects, `?force=true` Removes Everything, And The Audit Entry No Longer Points At The Deleted Project
+
+**Date:** November 28, 2026
+
+**Context:** The last item from Decisions 69 and 70. `DELETE /projects/{id}` called `Remove` on the project and relied on database cascades. Cases, runs and results cascade from the project, but result to case and defect to case and result are `RESTRICT`. The in-memory provider enforces none of this, so no test could show what happened. The brief says a defect links back to its test case and run, so a delete should not destroy defects silently.
+
+**What I asked the AI:** For 409 by default when defects exist, and an explicit `?force=true` that deletes defects, results, runs, cases and the project atomically. I chose option B (one `SaveChangesAsync`, which is a single transaction) over an explicit `BeginTransactionAsync`, because the in-memory provider does not support explicit transactions without suppressing a warning in `Program.cs`. I defined "defects of a project" as `Defect.TestCase.ProjectId == projectId`, the rule the dashboard and defects list already use.
+
+**What it gave me:**
+1. Six in-memory tests (`ProjectDeleteTests`) and three real PostgreSQL tests in `PostgresDeleteTests`.
+2. A controller change: count defects, return 409 `PROJECT_HAS_DEFECTS` unless `force`, then load and remove defects, results, runs, cases and the project in one save.
+3. A finding I had not asked for: `DeleteProject` wrote its audit entry after the delete, with the deleted project's id as `ProjectId`, which has a foreign key to `Projects`. `AuditLogService` swallows its own errors, so on PostgreSQL that row was probably never saved.
+
+**What I changed and why:**
+1. Committed the tests alone first. CI showed `Failed: 6, Passed: 167, Skipped: 0, Total: 173`. Locally 3 of 6 failed. All three PostgreSQL tests failed with `PostgresException 23503 ... violates foreign key constraint "FK_TestRunResults_TestCases_TestCaseId"` at `ProjectsController.cs` line 156, **including the no-defects case**. So a plain project delete with any run results already crashed on a real PostgreSQL.
+2. Because of that, both paths delete the children explicitly, in the order defects, results, runs, cases, project. I was corrected on one point: EF orders the SQL in a batch by foreign key dependency, not by the order of my `Remove` calls. What matters is that every child is tracked, so PostgreSQL never cascades into the restrict rules.
+3. Fixed the audit entry in the same PR, at my request: `ProjectId` is now null and the project id, name and `force` are in the details. I added a PostgreSQL test that reads the entry back through `/admin/logs`. It was written together with the fix, so I did not see it fail.
+4. Locally the 6 project tests pass and the full suite shows `Failed: 0, Passed: 165, Skipped: 9, Total: 174`. PR #121 had all four checks green and was merged. I did not copy the CI summary line into this entry.
+
+**What I did not understand at first:**
+- Cascade delete is not one operation. Two cascade paths (project to cases, project to runs to results) can reach rows that a `RESTRICT` rule protects, and PostgreSQL checks `RESTRICT` immediately. The result depends on the order the database follows.
+- A single `SaveChangesAsync` is already one transaction, so "explicit transaction" was not needed for atomicity. It would only have added a `Program.cs` change to make the in-memory tests run.
+- An audit row can fail silently when the thing it points at is gone. The swallowing `try/catch` in `AuditLogService` hides that, so only a test that reads the row back can show it.
+- I predicted `Skipped: 8` and the real number was 9. I had counted the paging theory (two rows) as one test. The `--list-tests` output showed nine PostgreSQL tests.
+
+**Where the AI cost me time:**
+- The `Skipped` prediction was wrong, as above.
+- It estimated the diff size at about 49 lines and the real one was 40. The terminal output is the referee.
+
+**Result:** RESOLVED. Limits:
+- Rollback on failure is not tested. A failed batch should roll back as one transaction, but I have not forced a failure on PostgreSQL.
+- Any project with a defect needs `?force=true` to be deleted, and `force` deletes the defects with no further confirmation.
+- Existing `delete_project` audit rows written before this change are probably missing, and cannot be recovered.
+- The `/admin/logs` endpoint shows the new entry only to its author, because `ProjectId` is null and ownership no longer matches.
+- There is no delete-project button in the UI, so nothing visible changed. I have not tried the 409 in a browser.
+- The invite `CreatedAt` and audit-log date filter suspicions from Decision 66 are still open.
+
+**Source verification:** The CI log of the tests-only commit (`Failed: 6, Passed: 167, Total: 173`, the `23503` message, line 156), the local runs (6 of 6, then `Passed: 165, Skipped: 9`), the `--list-tests` output (nine PostgreSQL tests), and the green checks on PR #121.
+
+---
 **Note:** This log is living. New decisions will be added as work continues.
 
 Last updated: November 28, 2026
