@@ -144,4 +144,25 @@ public class PostgresDeleteTests : IClassFixture<PostgresApiFactory>
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
+
+    // The audit row used to point at the deleted project, which a real database rejects, and the service swallows
+    // that error, so the row was silently lost. The project id and name now live in the details.
+    [SkippableFact]
+    public async Task OnARealPostgres_DeleteProjectAuditEntry_IsSavedWithTheProjectIdInItsDetails()
+    {
+        Skip.IfNot(_factory.DockerAvailable, "Docker is not available on this machine. This test runs in CI.");
+
+        var alice = await ApiTestHelpers.CreateUserAsync(_factory);
+        var projectId = await NewProjectWithRunAsync(alice, withDefect: true);
+
+        var response = await alice.Client.DeleteAsync($"/api/v1/projects/{projectId}?force=true");
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+
+        var logs = await alice.Client.GetAsync("/api/v1/admin/logs?action=delete_project");
+        Assert.Equal(HttpStatusCode.OK, logs.StatusCode);
+        var entries = (await logs.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("logs").EnumerateArray().ToList();
+        var entry = Assert.Single(entries, e => (e.GetProperty("details").GetString() ?? "").Contains(projectId.ToString()));
+        Assert.Equal(JsonValueKind.Null, entry.GetProperty("projectId").ValueKind);
+        Assert.Contains("\"force\":true", entry.GetProperty("details").GetString());
+    }
 }

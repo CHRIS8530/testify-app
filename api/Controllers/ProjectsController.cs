@@ -139,7 +139,7 @@ public class ProjectsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
-    public async Task<IActionResult> DeleteProject(Guid id)
+    public async Task<IActionResult> DeleteProject(Guid id, [FromQuery] bool force = false)
     {
         var userId = GetUserIdFromToken();
         if (userId == Guid.Empty)
@@ -152,16 +152,33 @@ public class ProjectsController : ControllerBase
         if (project.OwnerId != userId)
             return this.ForbiddenResponse();
 
+        // A defect belongs to the project through its test case, the same rule the dashboard and defects list use.
+        var defects = await _db.Defects.Where(d => d.TestCase.ProjectId == id).ToListAsync();
+        if (defects.Count > 0 && !force)
+            return Conflict(new { error = new { message = "This project has linked defects. Delete it with ?force=true to remove the defects, runs and test cases as well", code = "PROJECT_HAS_DEFECTS" }, status = 409 });
+
+        // Delete the children explicitly, so PostgreSQL never has to cascade into the RESTRICT rules
+        // (result to case, defect to case and result). One SaveChanges is one transaction, so it is all or nothing.
+        var results = await _db.TestRunResults.Where(r => r.TestRun.ProjectId == id).ToListAsync();
+        var runs = await _db.TestRuns.Where(r => r.ProjectId == id).ToListAsync();
+        var cases = await _db.TestCases.Where(c => c.ProjectId == id).ToListAsync();
+
+        _db.Defects.RemoveRange(defects);
+        _db.TestRunResults.RemoveRange(results);
+        _db.TestRuns.RemoveRange(runs);
+        _db.TestCases.RemoveRange(cases);
         _db.Projects.Remove(project);
         await _db.SaveChangesAsync();
 
+        // The project row is gone, so the entry cannot point at it (its foreign key would be rejected).
+        // The project id and name are kept in the details instead.
         await _auditLogService.LogActionAsync(
             userId,
             "delete_project",
             "project",
             project.Id,
-            project.Id,
             null,
+            new Dictionary<string, object> { { "project_id", project.Id }, { "project_name", project.Name }, { "force", force } },
             HttpContext.Connection.RemoteIpAddress?.ToString()
         );
 
