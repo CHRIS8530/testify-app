@@ -24,6 +24,18 @@ public class AdminController : ControllerBase
         return userIdClaim != null ? Guid.Parse(userIdClaim) : Guid.Empty;
     }
 
+    // Npgsql only writes UTC values to a timestamptz column. A date with no time zone arrives as Unspecified,
+    // which is read as UTC, and a local time is converted.
+    private static DateTime ToUtc(DateTime value)
+    {
+        return value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+    }
+
     [HttpGet("logs")]
     public async Task<IActionResult> GetAuditLogs(
         [FromQuery] Guid? projectId = null,
@@ -57,10 +69,10 @@ public class AdminController : ControllerBase
             query = query.Where(al => al.Action == action);
 
         if (startDate.HasValue)
-            query = query.Where(al => al.Timestamp >= startDate.Value);
+            query = query.Where(al => al.Timestamp >= ToUtc(startDate.Value));
 
         if (endDate.HasValue)
-            query = query.Where(al => al.Timestamp <= endDate.Value);
+            query = query.Where(al => al.Timestamp <= ToUtc(endDate.Value));
 
         // Get total count
         var total = await query.CountAsync();
