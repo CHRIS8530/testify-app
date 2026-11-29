@@ -2434,6 +2434,42 @@ The password stopped working on 7 October, so the leftover string in git history
 **Source verification:** The CI log of the tests-only commit (`Failed: 6, Passed: 167, Total: 173`, the `23503` message, line 156), the local runs (6 of 6, then `Passed: 165, Skipped: 9`), the `--list-tests` output (nine PostgreSQL tests), and the green checks on PR #121.
 
 ---
+### Decision 72: The Audit-Log Date Filters Are Normalised To UTC For PostgreSQL, And The Invite Suspicion Was Wrong
+
+**Date:** November 28, 2026
+
+**Context:** Two suspicions from Decision 66, both about dates on a real PostgreSQL. `InviteMember` never sets `ProjectMember.CreatedAt`, so I thought it would be `0001-01-01` with an Unspecified kind and be rejected for a `timestamptz` column. The `startDate` and `endDate` filters on `/admin/logs` bind query dates with no time zone as Unspecified, which I thought Npgsql would also reject. The in-memory provider accepts any `DateTime`, so no test could show either.
+
+**What I asked the AI:** To test both on a real PostgreSQL first, share one fix if they shared a cause, and drop any fix whose test passed.
+
+**What it gave me:**
+1. Four real PostgreSQL tests (`PostgresDateTests`): an invite returns 201, and three audit-log filter queries return 200 (`startDate=2026-01-01`, `endDate=2099-01-01T00:00:00Z`, and both without a zone).
+2. Two in-memory guard tests (`AuditLogDateFilterTests`) that a future start date excludes everything, an early one includes it, and the same for `endDate`. They pass before and after on purpose.
+3. A small `ToUtc` helper in `AdminController`: Utc is left alone, Local is converted, Unspecified is read as UTC.
+
+**What I changed and why:**
+1. Committed the tests alone first. CI showed `Failed: 2, Passed: 178, Skipped: 0, Total: 180`. The two failing rows were the ones with no time zone, with `System.ArgumentException: Cannot write DateTime with Kind=Unspecified to PostgreSQL type 'timestamp with time zone', only UTC is supported`, thrown from `AdminController.GetAuditLogs` at line 66.
+2. The row with a trailing `Z` passed, so a UTC value already works, and the fix only has to touch Unspecified and Local.
+3. The invite test passed. My suspicion was wrong, so I made no change to `ProjectMembersController`. A fix without a failing test would have been guessing.
+4. Added `ToUtc` and applied it to both filters (14 insertions, 2 deletions). Locally the 2 guards pass and the full suite shows `Failed: 0, Passed: 167, Skipped: 13, Total: 180`. PR #123 had all four checks green and was merged. I did not copy the CI summary line into this entry.
+
+**What I did not understand at first:**
+- Npgsql 10 accepts only `Kind=Utc` for `timestamptz`. A query string date such as `2026-01-01` binds as Unspecified, so the failure came from user input, not from stored data.
+- A value that arrives with a `Z` binds as UTC and works, so the same endpoint passed or failed depending on how the date was written.
+- A required `DateTime` that is never set is `default(DateTime)`, and the invite test shows PostgreSQL accepted it. I have not found out why, so I do not know how Npgsql handles that value. It is a gap in what I understand, not something I proved.
+- I predicted `Skipped: 13` and it was right this time. The earlier miscount (Decision 71) was the paging theory counted as one test.
+
+**Where the AI cost me time:** Its first view was that the invite would fail too. It was wrong, and the plan said that a pass would drop the fix, which is why no unneeded change was made.
+
+**Result:** RESOLVED for the audit-log filters. Limits:
+- A project member's `CreatedAt` is still stored as `0001-01-01` on invite. It does not crash, but it is wrong data, and `AddedAt` is the only usable date. I have not fixed it.
+- A date with no time zone is read as UTC, so a user in another time zone gets the filter at UTC midnight. That is a rule I chose, not one the brief states.
+- The audit log has no screen, so I have not tried the filters in a browser.
+- I have not read Npgsql's documentation on `DateTime` kinds.
+
+**Source verification:** The CI log of the tests-only commit (`Failed: 2, Passed: 178, Total: 180`, the `Kind=Unspecified` message, line 66), the local runs (2 of 2, then `Passed: 167, Skipped: 13`), and the green checks on PR #123.
+
+---
 **Note:** This log is living. New decisions will be added as work continues.
 
 Last updated: November 28, 2026
