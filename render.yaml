@@ -26,7 +26,7 @@ services:
         generateValue: true
       # Needed at startup. Behind the nginx proxy the browser calls the API on its own origin, so CORS is not used.
       - key: CORS_ALLOWED_ORIGINS
-        value: https://testify-web.onrender.com
+        value: https://testify-web-b81h.onrender.com
 
   # The web app: nginx serving the built site and proxying /api to the API.
   - type: web
@@ -46,4 +46,4 @@ services:
         value: /
       # Where nginx forwards /api to, with no trailing slash. If Render gives the API another address, change this.
       - key: API_UPSTREAM
-        value: https://testify-api.onrender.com
+        value: https://testify-api-e7lh.onrender.com
