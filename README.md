@@ -6,7 +6,7 @@ Testify is a lightweight test run and defect tracker. You create projects, write
 
 Built for an AI-assisted engineering challenge. Every significant decision is recorded in [docs/DECISIONS.md](docs/DECISIONS.md) and the security model in [docs/SECURITY.md](docs/SECURITY.md).
 
-**Status:** every core feature in the brief works end to end when run locally. **The app is not deployed yet.** The database is a Neon PostgreSQL project, and nothing runs on Render yet. See Deployment and Known Limitations below.
+**Status:** every core feature in the brief works end to end locally and the app is deployed over HTTPS on Render. The API and web app are separate services, with the database in Neon. See Deployment and Known Limitations below.
 
 ## What you can do
 
@@ -164,24 +164,24 @@ The OpenAPI document is served at `/openapi/v1.json`, generated from the control
 
 ## Deployment
 
-**The app is not live yet.** `render.yaml` describes the two web services on Render's free plan (the database is on Neon and is not in the Blueprint), and CI checks it against Render's own schema on every pull request. It has not been applied yet, so nothing in it has run on Render.
+**The app is deployed.** `render.yaml` describes the two Render web services on the free plan (the database is in Neon and is not in the Blueprint), and CI checks the Blueprint against Render's schema on every pull request.
 
 What the Blueprint creates, all in the Oregon region (the database is on Neon and is not part of it):
 
 | Resource | What | Notes |
 |---|---|---|
-| `testify-api` | Docker web service built from `api/Dockerfile`, free plan | Gets `DATABASE_URL` from the Render dashboard (`sync: false`, pasted by hand), a generated `JWT_SECRET` and `PORT=8080`. Health check: `/api/v1/health`. |
-| `testify-web` | Docker web service built from `frontend/Dockerfile`, free plan | nginx serves the site and proxies `/api` to the API, so the browser sees one origin and the refresh cookie is sent. |
+| API | Docker web service built from `api/Dockerfile`, free plan | Live at `https://testify-api-e7lh.onrender.com`. Gets `DATABASE_URL` from the Render dashboard (`sync: false`), a generated `JWT_SECRET` and `PORT=8080`. Health check: `/api/v1/health`. |
+| Web app | Docker web service built from `frontend/Dockerfile`, free plan | Live at `https://testify-web-b81h.onrender.com`. nginx serves the site and proxies `/api` to the API, so the browser sees one origin and the refresh cookie is sent. |
 
 Both services deploy when a push to `main` passes its checks (`autoDeployTrigger: checksPass`).
 
-**How to deploy it** (steps in the Render dashboard):
+**How to deploy or redeploy it** (steps in the Render dashboard):
 
 1. In Neon, copy the direct (not pooled) connection string of the `production` branch. Local development uses a separate `dev` branch.
-2. In Render choose New, then Blueprint, connect this repository, select `render.yaml`, and apply it. Render should ask for `DATABASE_URL`, because it is marked `sync: false`. Paste the Neon string there (not yet seen on Render).
+2. In Render choose New, then Blueprint, connect this repository, select `render.yaml`, and apply it. Render asks for `DATABASE_URL`, because it is marked `sync: false`; paste the Neon production string there.
 3. Wait for `testify-api` to go live, open its address plus `/api/v1/health`, and check that it answers `{"status":"healthy", ...}`.
 4. Open the address of `testify-web` and sign in.
-5. If Render gave the services other addresses than `testify-api.onrender.com` and `testify-web.onrender.com`, set `API_UPSTREAM` on `testify-web` and `CORS_ALLOWED_ORIGINS` on `testify-api` to the real ones, and redeploy.
+5. The real deployed addresses are `testify-api-e7lh.onrender.com` and `testify-web-b81h.onrender.com`. If Render assigns different addresses after a redeploy, update `API_UPSTREAM` on the web service and `CORS_ALLOWED_ORIGINS` on the API, then redeploy.
 
 **Free plan limits that affect the app:** a free web service goes to sleep after 15 minutes without traffic and takes about a minute to wake up (nginx waits up to 90 seconds for the API). The workspace gets 750 free instance hours a month shared by all free web services, so two services that never slept would not fit. The Neon compute may also scale to zero when idle, which would slow the first request after a quiet period. That has not been measured.
 
@@ -203,7 +203,7 @@ Compare sizes within one run, not across runs. The same postgres tag showed 292 
 
 ## Known limitations
 
-- Not deployed (see above). The container stack is only checked for serving the page, not clicked through.
+- The deployed app has been checked through the browser, but cold-start latency has not been measured.
 - The OpenAPI document has the default title and no description, it does not describe the Bearer token each endpoint needs, and it lists only a 200 response for every endpoint (the API also answers 201, 204, 400, 401, 403 and 404).
 - The browser tests use Chromium only. See [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md) for what is and is not covered.
 - Most API tests use the in-memory database. Only 3 tests run on a real PostgreSQL (a smoke test and negative paging values), so other behaviour that differs between the two is not covered.
@@ -211,7 +211,7 @@ Compare sizes within one run, not across runs. The same postgres tag showed 292 
 - Rate limiting is one global limit per IP, and behind a proxy every client shares the proxy's address. Sign in has a per email throttle (5 failures in 15 minutes, then 429), kept in memory, so it resets on a restart and anyone who knows an email can block it for a while.
 - Inviting a member has no screen, and no invitation email is sent. The password reset email is mocked and written to the server log, and its link goes to a page that does not exist. There is no endpoint to list a project's members.
 - A defect's title, description and severity cannot be edited after it is raised.
-- `npm audit` has one moderate finding left (react-router 6), triaged in [docs/SECURITY.md](docs/SECURITY.md). CI fails on high findings in the production dependencies, reports findings in the build tools without blocking, and Dependabot proposes updates weekly.
+- `npm audit` runs on production dependencies in CI. CI fails on high findings and reports non-blocking findings in build tools; Dependabot proposes updates weekly.
 - More security limitations are listed in [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Documentation

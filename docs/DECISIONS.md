@@ -2470,6 +2470,29 @@ The password stopped working on 7 October, so the leftover string in git history
 **Source verification:** The CI log of the tests-only commit (`Failed: 2, Passed: 178, Total: 180`, the `Kind=Unspecified` message, line 66), the local runs (2 of 2, then `Passed: 167, Skipped: 13`), and the green checks on PR #123.
 
 ---
+### Decision 73: The App Is Deployed On Render And React Router Is Upgraded To 7.18.8
+
+**Date:** December 27, 2026
+
+**Context:** The challenge required a public HTTPS deployment and a green pipeline on `main`. The app had been built and reviewed, but the README still described it as not deployed. PR #126 deployed the API and web app with their real Render hostnames. PR #128 then updated React Router after the frontend dependency audit found findings in the older major version.
+
+**What I asked the AI:** To distinguish verified deployment facts from stale documentation, bring PR #128 current with `main`, update the README and security documentation to match the deployed state, and avoid changing historical decisions.
+
+**What it gave me:**
+1. The verified production addresses: `https://testify-api-e7lh.onrender.com` and `https://testify-web-b81h.onrender.com`.
+2. A README deployment section that replaces “not live” with the real addresses and deployment steps.
+3. React Router 7.18.8 in the frontend dependency manifests and lockfile.
+4. Security and component documentation updated from React Router v6 to v7 and from “not deployed” to deployed.
+
+**What I changed and why:** I kept historical review findings and dated decision entries unchanged because they describe what was true at the time. I added this current-state entry and changed only documentation that is meant to describe the repository now.
+
+**What I did not understand at first:** The first deployment check could not resolve the two Render hostnames from the command environment, despite the browser deployment being verified. I treated that as an environment/DNS limitation, not as evidence that the deployment was down, and relied on the deployed HTTPS addresses recorded in PR #126 and the user's browser verification.
+
+**Result:** RESOLVED for deployment-state documentation and the React Router upgrade. Limits: cold-start latency and Neon backup restore have not been measured or tested.
+
+**Source verification:** PR #126 established the real service addresses and `/api/v1/health` evidence. PR #128 updates React Router to 7.18.8 and is brought up to date with `main` before final CI and merge checks.
+
+---
 **Note:** This log is living. New decisions will be added as work continues.
 
-Last updated: November 28, 2026
+Last updated: December 27, 2026
