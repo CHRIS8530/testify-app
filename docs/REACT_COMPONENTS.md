@@ -3,7 +3,7 @@
 > Planning document written before coding. Where it differs from the code, the code is the source of truth. See docs/DECISIONS.md for what changed and why.
 
 Component tree, data flow, and state management for the Testify frontend.
-Built with React + TypeScript, using client-side router (React Router v6).
+Built with React + TypeScript, using the client-side React Router v7.
 
 Generated during decomposition phase before coding, updated after M2/M3 API build to reflect actual endpoints and response shapes.
 
@@ -24,7 +24,7 @@ Generated during decomposition phase before coding, updated after M2/M3 API buil
 ## Component Tree Structure
 
 App (root)
-  ├── Router (React Router v6)
+  ├── Router (React Router v7)
   │   ├── Layout (header/nav wrapper)
   │   │   └── (page components below)
   │   ├── LoginPage (route: /login)
