@@ -1728,6 +1728,8 @@ The password stopped working on 7 October, so the leftover string in git history
 
 ### Decision 54: render.yaml Describes The Deployment, Checked Against Render's Schema
 
+**Update (Decision 68):** the database part of this decision is superseded. The database moved to Neon and is no longer declared in `render.yaml`. The rest of the decision still stands.
+
 **Date:** November 12, 2026
 
 **Context:** CODE_REVIEW.md 4.3 and brief 3.4: infrastructure defined as code, with no setup that lives only in a dashboard. The only thing on Render was a free database, and that database expires 30 days after it is created. My earlier plan, written before I saw the expiry date, was to leave the database out of the Blueprint and paste its connection string. That was reversed once I saw that `testify-db-2` would be deleted on November 12.
@@ -2219,6 +2221,278 @@ The password stopped working on 7 October, so the leftover string in git history
 
 ---
 
+### Decision 66: A Result Could Be Changed Through Another Project's URL
+
+**Date:** November 22, 2026
+
+**Context:** I compared the challenge brief, CODE_REVIEW.md and the code, and a read of `TestRunResultsController.UpdateResult` suggested it never checked that the run belonged to the project in the URL. SECURITY.md said every project endpoint checks the caller's role on the project.
+
+**What I asked the AI:** To compare the brief, the review and the code, say what exists and what does not, and give me a way to prove each claim instead of trusting it.
+
+**What it gave me:** A gap table, a list of file checks I could run in PowerShell, and a probe test for the suspected cross-project write.
+
+**What I changed and why:**
+1. Ran the file checks first. Every code-level claim was confirmed.
+2. Ran the probe: `Expected: Not OK, Actual: OK`. Bob, who owns only his own project, changed a result in Alice's project.
+3. Turned the probe into `ResultAccessTests` and committed it first. Red: `total: 3, failed: 2, succeeded: 1`. The tamper test showed the result persisted as "Pass" instead of "Not Run". The third test (the owner updating in their own project) passes before and after on purpose.
+4. Fixed it in one line: the lookup now also requires `r.TestRun.ProjectId == projectId`, so a mismatched URL returns 404. Green: `total: 144, failed: 0, skipped: 3`. PR #110, all four checks green.
+5. Corrected the SECURITY.md claim.
+
+**What I did not understand at first:**
+- I had assumed that if a role check passes, the request is safe. It isn't. The check ran correctly, but on the project id in the URL, while the result came from a different project. I had never thought about the difference between "is this person allowed here" and "does this data actually belong here". Both checks have to happen, and I only had the first one.
+- 141 passing tests did not catch it because every test used a matching URL, so none of them sent a mismatched one.
+- My first edit went into the wrong method (`GetResults`) and produced `CS0103` errors, because I replaced a line by eye. A guarded script that refuses to run unless the target text appears exactly once fixed that.
+
+**Where the AI cost me time:** The AI-written review (section 2) and my own SECURITY.md both missed this. The AI also had me edit the wrong line once because I did not check which method I was in.
+
+**Result:** RESOLVED for `UpdateResult`. Limits:
+- Proven on the in-memory database only. No Postgres test covers it.
+- I have only read, not tested, the other write endpoints for the same pattern.
+- Not yet verified: deleting a test case that is in a run, and inviting a member, on a real PostgreSQL. Both are suspected to fail there and are still open.
+
+**Source verification:** The probe failure output, the red and green `dotnet test` summaries, the `git diff --stat` (2 insertions, 1 deletion) and the green CI run on PR #110.
+
+---
+### Decision 67: Proving The Defect Endpoints Reject Another Project's Defect
+
+**Date:** November 23, 2026
+
+**Context:** After Decision 66, I grepped every child-id lookup in the controllers. `UpdateDefect` and `DeleteDefect` load the defect by id alone, then load its test case and return 404 if that case is in another project. I read that as safe, but only `UpdateResult` had been proven broken and fixed, so I wanted proof for these two instead of trusting my reading.
+
+**What I asked the AI:** For one test per endpoint using a mismatched project id, in the same pattern as `ResultAccessTests`, with no controller changes.
+
+**What it gave me:** `DefectProjectScopeTests`: 6 tests. Update and delete each have a status-code test (404) and a tamper test (the defect is unchanged or still there). Two control tests show the owner can still update and delete their own defect.
+
+**What I changed and why:**
+1. Wrote the file from the terminal and committed it. Green on the real code: `Failed: 0, Passed: 6, Total: 6`.
+2. Because the tests passed straight away, I proved they can fail. I temporarily changed `if (testCase?.ProjectId != projectId)` to `if (false && ...)` in both endpoints. Four tests failed: both update tests and both delete tests. The two owner control tests still passed. I reverted the mutation with `git checkout` and `git status --short` printed nothing.
+3. Full suite: `Failed: 0, Passed: 147, Skipped: 3, Total: 150`. PR #112, all checks green.
+
+**What I did not understand at first:**
+- A test that passes the first time proves nothing until you have seen it fail. The mutation run is what makes the green result mean something.
+- My script put `$ErrorActionPreference = "Stop"` in the same session as a `2>&1` pipe. PowerShell then treats dotnet's stderr lines as errors and stops at the first one, so the first mutation run showed only one `[FAIL]` and the green run printed nothing. I had to redo it with the setting back to `Continue`.
+- The test runner prints `Passed!  - Failed: ...`, not `Test summary`, when its output is piped. My filter matched nothing, so I read the last lines instead.
+
+**Where the AI cost me time:** The script and the filter I was given both had the mistakes above. The mutation proof was also not fully read from a summary line: the 4 failures are counted from the four `[FAIL]` lines.
+
+**Result:** RESOLVED. The defect update and delete scope is now tested. Limits:
+- In-memory database only. The check is a C# comparison after loading rows, so I expect Postgres to behave the same, but no test shows it.
+- The test case, test run and project endpoints are still only read, not tested, for the same mismatched-project case.
+- The Postgres delete and invite suspicions from Decision 66 are still open.
+
+**Source verification:** The green `Passed: 6` run, the four `[FAIL]` lines from the mutation run, the clean `git status --short` afterwards, and the green CI run on PR #112.
+
+---
+### Decision 68: Neon Replaces The Render Database, With A Separate Dev Branch
+
+**Date:** November 27, 2026
+
+**Context:** Brief 3.4 asks for configuration through environment variables only, two separated environments (local and deployed), and a documented persistence strategy. The Render free database expires 30 days after it is created (Decision 54), and my local secret pointed at the same database the deployed app would use, which is the same hazard as CODE_REVIEW 0.3 in a new place.
+
+**What I asked the AI:** Whether the converter from Decision 53 would work for Neon, which connection string to use (direct or pooled), and how to keep local development away from the database the deployed app uses.
+
+**What it gave me:**
+1. A recommendation for the direct string, because startup runs `Database.Migrate()`, and a plan to make the converter keep `sslmode` and `channel_binding`.
+2. A check that Npgsql might already parse URLs itself. It does not: Npgsql 10.0.3 threw `Couldn't set postgresql://...`, so the converter is needed.
+3. A read-only check of my repository before any work. It showed the converter change already existed, uncommitted, on `fix/christo/neon-database`, so the work was not repeated.
+
+**What I changed and why:**
+1. Kept the converter change: `sslmode` and `channel_binding` are read through lookup tables, and an unknown value throws `FormatException` instead of being guessed. I added a test for an unknown `channel_binding`, which had none.
+2. Against the old converter, 5 of the 13 `DatabaseUrlTests` fail (`sslmode=require` came back as `Prefer`, `verify-full` as `Prefer`, `channel_binding=require` as `Prefer`, and `banana` was accepted twice). Against the new one, 13 pass. The old converter dropped the query string, so a URL that said "require" was not enforced.
+3. Ran the real API against Neon `production` with the direct string. The migration lock worked, no migrations were applied (the schema was already there), and the health endpoint answered `healthy` and `connected` in 0.72 s. Each query takes about 250 to 290 ms from my laptop in Cape Town to us-east-1.
+4. Created a Neon `dev` branch and put its string in user secrets. The host id differs from `production`, so pressing F5 no longer points at the database the deployed app will use. I did not yet capture a health check against the `dev` branch.
+5. Removed the `databases:` block from `render.yaml` and made `DATABASE_URL` a dashboard secret (`sync: false`). The two Render addresses are left as they were until the services exist.
+
+**What I did not understand at first:**
+- `SslMode.Prefer` is Npgsql's default and means TLS is optional. A URL with `sslmode=require` and a converter that ignores it connects with an optional-TLS setting, with no error.
+- `Copy-Item` keeps the source file's old modified time, so after swapping the new file back the build judged it up to date and reused the DLL built from the old code. The second "green" run showed the same 5 failures. The real green run was the later one, after a real rebuild. `dotnet build --no-incremental` followed by `dotnet test --no-build` avoids this. (I first wrote that `dotnet test --no-incremental` avoids it. That flag does not exist for `dotnet test`: see Decision 69.)
+- When piped, `dotnet test` prints `Passed!` or `Failed!` lines, not `Test summary`, so my filter printed nothing twice and I never saw the full-suite result locally. CI's run is the result that counts.
+- The direct and pooled Neon strings are different hosts, and the migration lock is the reason to use the direct one. I have not tested the pooled one.
+
+**Where the AI cost me time:**
+- The first audit ran on an old sync and proposed work that already existed on my machine. Checking first saved a duplicate.
+- The red and green script was wrong: the green half reused stale build output.
+
+**Result:** RESOLVED for the connection and the configuration. Limits:
+- Nothing is deployed, so none of this has run on Render.
+- The cold start after Neon scales to zero is not measured.
+- Render's services are in Oregon and Neon is in us-east-1, so every query crosses the continent. Not changed yet.
+- I have not read Neon's documentation on backup, restore or branch limits, and I have not confirmed that Render asks for a `sync: false` value when a Blueprint is applied.
+- The pooled connection string is untested.
+
+**Source verification:** The local outputs only: the failed Npgsql parse, the 5 red and 13 green test runs, the migration log lines and the health response. I have not yet read Neon's connection and branching documentation, Npgsql's documentation on `SslMode` and `ChannelBinding`, or Render's documentation on `sync: false`.
+
+---### Decision 69: Deleting A Test Case That Is In A Run Returns 409, Proven On A Real PostgreSQL
+
+**Date:** November 28, 2026
+
+**Context:** Brief section 2 asks for full create, read, update and delete on test cases, and brief 3.7 asks for integration tests against a real database. In `TestifyDbContext`, `TestRunResult` and `Defect` point at `TestCase` with `ON DELETE RESTRICT`. The in-memory provider does not enforce foreign keys, so every existing test deleted cases happily and I suspected, from reading the code only, that PostgreSQL would reject the delete. The Delete button for test cases is in the UI.
+
+**What I asked the AI:** For a test that shows the real behaviour first, and a fix that fits the brief. I chose between returning 409 (keep run history) and cascading the delete (lose results and defects). I chose 409 because a tester should not lose run history and defects when someone deletes a case, and because the brief says a defect links back to the test case that produced it. Docker does not run on my laptop, so the real PostgreSQL proof had to come from CI.
+
+**What it gave me:**
+1. Three in-memory tests (`TestCaseDeleteTests`): a case in a run returns 409 with the code `TEST_CASE_IN_USE`, the case is still there afterwards, and a case in no run can still be deleted (passes before and after on purpose).
+2. One real PostgreSQL test (`PostgresDeleteTests`), which skips without Docker and fails in CI if Docker is missing.
+3. A five line change in `TestCasesController.DeleteTestCase`: if any `TestRunResult` points at the case, return 409 in the standard error shape.
+
+**What I changed and why:**
+1. Committed the tests alone first. CI showed `Failed: 3, Passed: 157, Total: 160`. The in-memory delete returned 204 where 409 was expected, and the follow-up read returned 404 where 200 was expected. The PostgreSQL test failed with `DbUpdateException`, caused by `PostgresException 23503: update or delete on table "TestCases" violates foreign key constraint "FK_TestRunResults_TestCases_TestCaseId"`, thrown at `TestCasesController.cs` line 168. So the suspicion was true: on PostgreSQL the delete crashed, and no earlier test could have shown it.
+2. Added the check and the 409. Locally: `TestCaseDeleteTests` 3 of 3 pass, and the full suite shows `Failed: 0, Passed: 156, Skipped: 4, Total: 160`. The 4 skips are the PostgreSQL tests, which need Docker. `dotnet format` printed nothing. The real PostgreSQL green run is the CI run on the fix commit (PR #117). I did not copy its summary line into this entry.
+3. The frontend already shows the API's error message when a delete fails, so a user should see "This test case is part of a test run and cannot be deleted". I read that code and did not try it in the browser.
+
+**What I did not understand at first:**
+- A foreign key with `RESTRICT` is checked by the database, not by EF. The in-memory provider has no such check, so a green in-memory suite said nothing about this. This is the same lesson as Decision 46, in a different place.
+- In the test client an unhandled server exception is thrown inside the test (`DbUpdateException`) and does not appear as a 500 (Decision 34). In production the same crash would be a 500 with an empty body, because there is no `UseExceptionHandler` (CODE_REVIEW 3.8).
+- `--no-incremental` is a `dotnet build` flag. `dotnet test --no-incremental` fails with `MSB1001: Unknown switch`, and the failure was hidden because my output filter printed nothing. The right sequence is `dotnet build --no-incremental`, then `dotnet test --no-build`.
+- A command that prints nothing is not a passing command. I treated empty output as a result for one step and only noticed from the CI log.
+
+**Where the AI cost me time:**
+- It gave me `--no-incremental` for `dotnet test` twice, so one whole verification step produced no result. It also wrote that this flag avoids the stale-build trap in Decision 68, which was wrong.
+- It said my filter would show a summary. Piped output prints `Passed!` or `Failed!`, which I had already found in Decision 67.
+
+**Result:** RESOLVED for deleting a test case. Limits:
+- Deleting a test run that has defects, and deleting a project that has runs with defects, hit the same `RESTRICT` rule (`Defect` to `TestRunResult`). I have read the model and not tested either one.
+- A 409 means a case in any run, even an old completed one, can never be deleted. A user would need to delete the run first, which has its own problem above.
+- I have not tried the 409 message in the browser.
+- I have not read PostgreSQL's documentation on `ON DELETE RESTRICT` or Microsoft's on handling `DbUpdateException`.
+
+**Source verification:** The CI log of the tests-only commit (`Failed: 3, Passed: 157, Total: 160`, the `23503` message and the stack trace), the `MSB1001` output from `dotnet test --no-incremental`, and the local runs after the fix (3 of 3, then `Passed: 156, Skipped: 4`).
+
+---
+### Decision 70: Deleting A Test Run That Has Defects Returns 409, Proven On A Real PostgreSQL
+
+**Date:** November 28, 2026
+
+**Context:** The limit I listed in Decision 69: `Defect` points at `TestRunResult` with `ON DELETE RESTRICT`, and deleting a run cascades to its results, so I suspected that deleting a run with defects would fail on PostgreSQL. The brief says a defect links back to the test case and run that produced it. The in-memory provider does not enforce foreign keys, so no existing test could show it.
+
+**What I asked the AI:** For the same pattern as Decision 69: tests first, then a fix. I chose 409 again, because a defect is a record someone raised and a delete of its run should not silently destroy it.
+
+**What it gave me:**
+1. Three in-memory tests (`TestRunDeleteTests`): a run with a defect returns 409 with the code `TEST_RUN_HAS_DEFECTS`, the run is still there afterwards, and a run with results but no defects can still be deleted (passes before and after on purpose).
+2. One real PostgreSQL test added to `PostgresDeleteTests`, so no second container is started.
+3. A five line check in `TestRunsController.DeleteTestRun`: if any defect belongs to one of the run's results, return 409 in the standard error shape.
+
+**What I changed and why:**
+1. Committed the tests alone first. Locally the two in-memory tests failed (`Failed: 2, Passed: 1, Total: 3`). CI showed `Failed: 3, Passed: 161, Skipped: 0, Total: 164`: the delete returned 204 where 409 was expected, the follow-up read returned 404 where 200 was expected, and the PostgreSQL test failed with `PostgresException 23503: update or delete on table "TestRunResults" violates foreign key constraint "FK_Defects_TestRunResults_TestRunResultId" on table "Defects"`, thrown at `TestRunsController.cs` line 193. So the suspicion from Decision 69 was true.
+2. Added the check. Locally: `TestRunDeleteTests` 3 of 3, and the full suite `Failed: 0, Passed: 159, Skipped: 5, Total: 164`. The 5 skips are the PostgreSQL tests, which need Docker. `dotnet format` printed nothing.
+3. The green commit showed a green tick on GitHub (PR #119). I did not copy the CI summary line into this entry.
+
+**What I did not understand at first:**
+- Deleting the run is one request, but the database removes the results as a cascade and the defect restriction blocks that cascade. The error names the results table, not the runs table, which is easy to misread.
+- I had written in Decision 69 that this was likely. I still only believed it until CI showed the constraint name, which is why the red run was worth doing.
+- A branch cut from `main` before a merge lands does not contain that merge. I built on #117 before it was in `main` and the script failed on a missing file. Fetch and check `origin/main` before building on a merged PR.
+
+**Where the AI cost me time:**
+- It told me to branch and build on #117's files before confirming #117 was merged, which cost two rounds.
+- It first said the PR link would appear on every push. It only appears on the first one, and GitHub had already created PR #119 automatically.
+
+**Result:** RESOLVED for deleting a run. Limits:
+- Deleting a project that has runs with defects hits the same rule through test cases and results. I have read the model and not tested it.
+- A run with defects can never be deleted until its defects are deleted. There is no delete-run button in the UI, so nothing visible changes. I read that and did not try it.
+- Neither 409 message has been tried in the browser.
+
+**Source verification:** The CI log of the tests-only commit (`Failed: 3, Passed: 161, Total: 164`, the `23503` message naming `FK_Defects_TestRunResults_TestRunResultId`, line 193), the local runs (3 of 3, then `Passed: 159, Skipped: 5`), and the green tick on the fix commit in PR #119.
+
+---
+### Decision 71: Deleting A Project Returns 409 When It Has Defects, `?force=true` Removes Everything, And The Audit Entry No Longer Points At The Deleted Project
+
+**Date:** November 28, 2026
+
+**Context:** The last item from Decisions 69 and 70. `DELETE /projects/{id}` called `Remove` on the project and relied on database cascades. Cases, runs and results cascade from the project, but result to case and defect to case and result are `RESTRICT`. The in-memory provider enforces none of this, so no test could show what happened. The brief says a defect links back to its test case and run, so a delete should not destroy defects silently.
+
+**What I asked the AI:** For 409 by default when defects exist, and an explicit `?force=true` that deletes defects, results, runs, cases and the project atomically. I chose option B (one `SaveChangesAsync`, which is a single transaction) over an explicit `BeginTransactionAsync`, because the in-memory provider does not support explicit transactions without suppressing a warning in `Program.cs`. I defined "defects of a project" as `Defect.TestCase.ProjectId == projectId`, the rule the dashboard and defects list already use.
+
+**What it gave me:**
+1. Six in-memory tests (`ProjectDeleteTests`) and three real PostgreSQL tests in `PostgresDeleteTests`.
+2. A controller change: count defects, return 409 `PROJECT_HAS_DEFECTS` unless `force`, then load and remove defects, results, runs, cases and the project in one save.
+3. A finding I had not asked for: `DeleteProject` wrote its audit entry after the delete, with the deleted project's id as `ProjectId`, which has a foreign key to `Projects`. `AuditLogService` swallows its own errors, so on PostgreSQL that row was probably never saved.
+
+**What I changed and why:**
+1. Committed the tests alone first. CI showed `Failed: 6, Passed: 167, Skipped: 0, Total: 173`. Locally 3 of 6 failed. All three PostgreSQL tests failed with `PostgresException 23503 ... violates foreign key constraint "FK_TestRunResults_TestCases_TestCaseId"` at `ProjectsController.cs` line 156, **including the no-defects case**. So a plain project delete with any run results already crashed on a real PostgreSQL.
+2. Because of that, both paths delete the children explicitly, in the order defects, results, runs, cases, project. I was corrected on one point: EF orders the SQL in a batch by foreign key dependency, not by the order of my `Remove` calls. What matters is that every child is tracked, so PostgreSQL never cascades into the restrict rules.
+3. Fixed the audit entry in the same PR, at my request: `ProjectId` is now null and the project id, name and `force` are in the details. I added a PostgreSQL test that reads the entry back through `/admin/logs`. It was written together with the fix, so I did not see it fail.
+4. Locally the 6 project tests pass and the full suite shows `Failed: 0, Passed: 165, Skipped: 9, Total: 174`. PR #121 had all four checks green and was merged. I did not copy the CI summary line into this entry.
+
+**What I did not understand at first:**
+- Cascade delete is not one operation. Two cascade paths (project to cases, project to runs to results) can reach rows that a `RESTRICT` rule protects, and PostgreSQL checks `RESTRICT` immediately. The result depends on the order the database follows.
+- A single `SaveChangesAsync` is already one transaction, so "explicit transaction" was not needed for atomicity. It would only have added a `Program.cs` change to make the in-memory tests run.
+- An audit row can fail silently when the thing it points at is gone. The swallowing `try/catch` in `AuditLogService` hides that, so only a test that reads the row back can show it.
+- I predicted `Skipped: 8` and the real number was 9. I had counted the paging theory (two rows) as one test. The `--list-tests` output showed nine PostgreSQL tests.
+
+**Where the AI cost me time:**
+- The `Skipped` prediction was wrong, as above.
+- It estimated the diff size at about 49 lines and the real one was 40. The terminal output is the referee.
+
+**Result:** RESOLVED. Limits:
+- Rollback on failure is not tested. A failed batch should roll back as one transaction, but I have not forced a failure on PostgreSQL.
+- Any project with a defect needs `?force=true` to be deleted, and `force` deletes the defects with no further confirmation.
+- Existing `delete_project` audit rows written before this change are probably missing, and cannot be recovered.
+- The `/admin/logs` endpoint shows the new entry only to its author, because `ProjectId` is null and ownership no longer matches.
+- There is no delete-project button in the UI, so nothing visible changed. I have not tried the 409 in a browser.
+- The invite `CreatedAt` and audit-log date filter suspicions from Decision 66 are still open.
+
+**Source verification:** The CI log of the tests-only commit (`Failed: 6, Passed: 167, Total: 173`, the `23503` message, line 156), the local runs (6 of 6, then `Passed: 165, Skipped: 9`), the `--list-tests` output (nine PostgreSQL tests), and the green checks on PR #121.
+
+---
+### Decision 72: The Audit-Log Date Filters Are Normalised To UTC For PostgreSQL, And The Invite Suspicion Was Wrong
+
+**Date:** November 28, 2026
+
+**Context:** Two suspicions from Decision 66, both about dates on a real PostgreSQL. `InviteMember` never sets `ProjectMember.CreatedAt`, so I thought it would be `0001-01-01` with an Unspecified kind and be rejected for a `timestamptz` column. The `startDate` and `endDate` filters on `/admin/logs` bind query dates with no time zone as Unspecified, which I thought Npgsql would also reject. The in-memory provider accepts any `DateTime`, so no test could show either.
+
+**What I asked the AI:** To test both on a real PostgreSQL first, share one fix if they shared a cause, and drop any fix whose test passed.
+
+**What it gave me:**
+1. Four real PostgreSQL tests (`PostgresDateTests`): an invite returns 201, and three audit-log filter queries return 200 (`startDate=2026-01-01`, `endDate=2099-01-01T00:00:00Z`, and both without a zone).
+2. Two in-memory guard tests (`AuditLogDateFilterTests`) that a future start date excludes everything, an early one includes it, and the same for `endDate`. They pass before and after on purpose.
+3. A small `ToUtc` helper in `AdminController`: Utc is left alone, Local is converted, Unspecified is read as UTC.
+
+**What I changed and why:**
+1. Committed the tests alone first. CI showed `Failed: 2, Passed: 178, Skipped: 0, Total: 180`. The two failing rows were the ones with no time zone, with `System.ArgumentException: Cannot write DateTime with Kind=Unspecified to PostgreSQL type 'timestamp with time zone', only UTC is supported`, thrown from `AdminController.GetAuditLogs` at line 66.
+2. The row with a trailing `Z` passed, so a UTC value already works, and the fix only has to touch Unspecified and Local.
+3. The invite test passed. My suspicion was wrong, so I made no change to `ProjectMembersController`. A fix without a failing test would have been guessing.
+4. Added `ToUtc` and applied it to both filters (14 insertions, 2 deletions). Locally the 2 guards pass and the full suite shows `Failed: 0, Passed: 167, Skipped: 13, Total: 180`. PR #123 had all four checks green and was merged. I did not copy the CI summary line into this entry.
+
+**What I did not understand at first:**
+- Npgsql 10 accepts only `Kind=Utc` for `timestamptz`. A query string date such as `2026-01-01` binds as Unspecified, so the failure came from user input, not from stored data.
+- A value that arrives with a `Z` binds as UTC and works, so the same endpoint passed or failed depending on how the date was written.
+- A required `DateTime` that is never set is `default(DateTime)`, and the invite test shows PostgreSQL accepted it. I have not found out why, so I do not know how Npgsql handles that value. It is a gap in what I understand, not something I proved.
+- I predicted `Skipped: 13` and it was right this time. The earlier miscount (Decision 71) was the paging theory counted as one test.
+
+**Where the AI cost me time:** Its first view was that the invite would fail too. It was wrong, and the plan said that a pass would drop the fix, which is why no unneeded change was made.
+
+**Result:** RESOLVED for the audit-log filters. Limits:
+- A project member's `CreatedAt` is still stored as `0001-01-01` on invite. It does not crash, but it is wrong data, and `AddedAt` is the only usable date. I have not fixed it.
+- A date with no time zone is read as UTC, so a user in another time zone gets the filter at UTC midnight. That is a rule I chose, not one the brief states.
+- The audit log has no screen, so I have not tried the filters in a browser.
+- I have not read Npgsql's documentation on `DateTime` kinds.
+
+**Source verification:** The CI log of the tests-only commit (`Failed: 2, Passed: 178, Total: 180`, the `Kind=Unspecified` message, line 66), the local runs (2 of 2, then `Passed: 167, Skipped: 13`), and the green checks on PR #123.
+
+---
+### Decision 73: The App Is Deployed On Render And React Router Is Upgraded To 7.18.8
+
+**Date:** December 27, 2026
+
+**Context:** The challenge required a public HTTPS deployment and a green pipeline on `main`. The app had been built and reviewed, but the README still described it as not deployed. PR #126 deployed the API and web app with their real Render hostnames. PR #128 then updated React Router after the frontend dependency audit found findings in the older major version.
+
+**What I asked the AI:** To distinguish verified deployment facts from stale documentation, bring PR #128 current with `main`, update the README and security documentation to match the deployed state, and avoid changing historical decisions.
+
+**What it gave me:**
+1. The verified production addresses: `https://testify-api-e7lh.onrender.com` and `https://testify-web-b81h.onrender.com`.
+2. A README deployment section that replaces “not live” with the real addresses and deployment steps.
+3. React Router 7.18.8 in the frontend dependency manifests and lockfile.
+4. Security and component documentation updated from React Router v6 to v7 and from “not deployed” to deployed.
+
+**What I changed and why:** I kept historical review findings and dated decision entries unchanged because they describe what was true at the time. I added this current-state entry and changed only documentation that is meant to describe the repository now.
+
+**What I did not understand at first:** The first deployment check could not resolve the two Render hostnames from the command environment, despite the browser deployment being verified. I treated that as an environment/DNS limitation, not as evidence that the deployment was down, and relied on the deployed HTTPS addresses recorded in PR #126 and the user's browser verification.
+
+**Result:** RESOLVED for deployment-state documentation and the React Router upgrade. Limits: cold-start latency and Neon backup restore have not been measured or tested.
+
+**Source verification:** PR #126 established the real service addresses and `/api/v1/health` evidence. PR #128 updates React Router to 7.18.8 and is brought up to date with `main` before final CI and merge checks.
+
+---
 **Note:** This log is living. New decisions will be added as work continues.
 
-Last updated: November 20, 2026
+Last updated: December 27, 2026
