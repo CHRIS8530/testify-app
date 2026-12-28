@@ -2493,6 +2493,19 @@ The password stopped working on 7 October, so the leftover string in git history
 **Source verification:** PR #126 established the real service addresses and `/api/v1/health` evidence. PR #128 updates React Router to 7.18.8 and is brought up to date with `main` before final CI and merge checks.
 
 ---
+### Decision 74: Test-Run Results Are Paginated Without Hiding Cases From The Run Screen
+
+**Date:** December 28, 2026
+
+**Context:** `GET /projects/{projectId}/test-runs/{runId}/results` returned every result without a page size or stable ordering. The README listed this as a limitation. Simply adding a server-side limit would have caused the run screen to omit results on large runs.
+
+**What changed:** The endpoint now accepts `limit` and `offset`, defaults to 50 results, validates them with the shared 1–200 limit rule, and orders by creation time and id before paging. The run screen requests pages of 200 until it has loaded every result. The response remains an array. Tests cover invalid values, the maximum size, and complete non-overlapping pages in memory and on PostgreSQL. The README and test strategy now describe the behavior and coverage.
+
+**Verification:** The paging tests failed before the endpoint change: invalid values were accepted and the first page returned all three test results instead of two. After the change, all 187 API tests passed (184 in-memory and 3 PostgreSQL), the frontend production build and lint passed, and the API formatting check passed.
+
+**Result:** RESOLVED in the working branch; not yet merged. The machine did not have the .NET 10 runtime, so the .NET 10 tests ran on the installed .NET 11 runtime with `DOTNET_ROLL_FORWARD=Major`. Restore also reported the existing `Microsoft.Bcl.Cryptography` 10.0.2 security advisory; it is unrelated to pagination. The pull request's required CI checks still need to pass before merge.
+
+---
 **Note:** This log is living. New decisions will be added as work continues.
 
-Last updated: December 27, 2026
+Last updated: December 28, 2026

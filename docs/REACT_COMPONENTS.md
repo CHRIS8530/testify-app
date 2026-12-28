@@ -428,7 +428,7 @@ Wrap router with AuthContext that provides:
 - Success: Show success message, navigate back to /projects/:id
 
 **API Calls:**
-- GET /api/v1/projects/:id/test-runs/:runId/results (fetch all results for this run)
+- GET /api/v1/projects/:id/test-runs/:runId/results (fetch every page of results for this run)
   - Response: [{ id, testRunId, testCaseId, testCaseTitle, result, notes, ... }, ...]
 - PATCH /api/v1/projects/:id/test-runs/:runId/results/:resultId (update single result)
   - Body: { result: "Pass"|"Fail"|"Blocked"|"Not Run", notes: "..." }

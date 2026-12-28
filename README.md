@@ -154,7 +154,7 @@ Base path `/api/v1`. Every error looks like `{ "error": { "message": "...", "cod
 | Members | `POST /projects/{id}/members/invite`, `DELETE /projects/{id}/members/{userId}` |
 | Test cases | `GET /projects/{id}/test-cases`, `POST` the same path, `GET`, `PUT` and `DELETE /projects/{id}/test-cases/{caseId}` |
 | Test runs | `GET /projects/{id}/test-runs`, `POST` the same path, `GET`, `PUT` (status) and `DELETE /projects/{id}/test-runs/{runId}` |
-| Results | `GET /projects/{id}/test-runs/{runId}/results`, `POST` the same path (add cases), `PATCH /projects/{id}/test-runs/{runId}/results/{resultId}` |
+| Results | `GET /projects/{id}/test-runs/{runId}/results` (paginated with `limit` and `offset`), `POST` the same path (add cases), `PATCH /projects/{id}/test-runs/{runId}/results/{resultId}` |
 | Defects | `GET /projects/{id}/defects`, `POST` the same path, `GET`, `PUT` (status only) and `DELETE /projects/{id}/defects/{defectId}` |
 | Dashboard | `GET /projects/{id}/dashboard` |
 | Audit log | `GET /admin/logs` (your own actions and the projects you own) |
@@ -206,8 +206,8 @@ Compare sizes within one run, not across runs. The same postgres tag showed 292 
 - The deployed app has been checked through the browser, but cold-start latency has not been measured.
 - The OpenAPI document has the default title and no description, it does not describe the Bearer token each endpoint needs, and it lists only a 200 response for every endpoint (the API also answers 201, 204, 400, 401, 403 and 404).
 - The browser tests use Chromium only. See [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md) for what is and is not covered.
-- Most API tests use the in-memory database. Only 3 tests run on a real PostgreSQL (a smoke test and negative paging values), so other behaviour that differs between the two is not covered.
-- Only the test cases, defects, projects, test runs and audit log lists have a paging bounds check (limit 1 to 200) and a sort order. The test run results list has neither, and only the audit log returns a total count. The body of an unhandled exception (a 500) is not covered by the error shape filter.
+- Most API tests use the in-memory database. Only 3 tests run on a real PostgreSQL (a smoke test, negative paging values, and separate test-run-result pages), so other behaviour that differs between the two is not covered.
+- The test cases, defects, projects, test runs, test-run results and audit log lists have a paging bounds check (limit 1 to 200) and a sort order. Only the audit log returns a total count. The body of an unhandled exception (a 500) is not covered by the error shape filter.
 - Rate limiting is one global limit per IP, and behind a proxy every client shares the proxy's address. Sign in has a per email throttle (5 failures in 15 minutes, then 429), kept in memory, so it resets on a restart and anyone who knows an email can block it for a while.
 - Inviting a member has no screen, and no invitation email is sent. The password reset email is mocked and written to the server log, and its link goes to a page that does not exist. There is no endpoint to list a project's members.
 - A defect's title, description and severity cannot be edited after it is raised.
