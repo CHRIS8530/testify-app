@@ -28,7 +28,11 @@ public class TestRunResultsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetResults(Guid projectId, Guid runId)
+    public async Task<IActionResult> GetResults(
+        Guid projectId,
+        Guid runId,
+        [FromQuery] int limit = 50,
+        [FromQuery] int offset = 0)
     {
         var (denied, _) = await this.RequireProjectAccessAsync(_db, projectId, ProjectRole.Viewer);
         if (denied is not null) return denied;
@@ -36,9 +40,15 @@ public class TestRunResultsController : ControllerBase
         if (run == null)
             return NotFound(new { error = new { message = "Test run not found", code = "NOT_FOUND" }, status = 404 });
 
+        var pagingError = Paging.Validate(limit, offset);
+        if (pagingError is not null)
+            return BadRequest(new { error = new { message = pagingError, code = "INVALID_PAGING" }, status = 400 });
+
         var results = await _db.TestRunResults
             .Where(r => r.TestRunId == runId)
             .Include(r => r.TestCase)
+            .OrderBy(r => r.CreatedAt)
+            .ThenBy(r => r.Id)
             .Select(r => new
             {
                 r.Id,
@@ -50,6 +60,8 @@ public class TestRunResultsController : ControllerBase
                 r.CreatedAt,
                 r.UpdatedAt
             })
+            .Skip(offset)
+            .Take(limit)
             .ToListAsync();
 
         return Ok(results);

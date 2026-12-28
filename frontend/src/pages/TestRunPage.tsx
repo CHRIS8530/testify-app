@@ -68,13 +68,20 @@ export function TestRunPage() {
     const load = async () => {
       try {
         if (!projectId || !runId) throw new Error('Test run not found');
-        const [runData, resultData, defectData] = await Promise.all([
+        const resultsUrl = `/api/v1/projects/${projectId}/test-runs/${runId}/results`;
+        const [runData, defectData] = await Promise.all([
           apiCall(`/api/v1/projects/${projectId}/test-runs/${runId}`),
-          apiCall(`/api/v1/projects/${projectId}/test-runs/${runId}/results`),
           apiCall(`/api/v1/projects/${projectId}/defects?limit=200`),
         ]);
+        const allResults: ResultRow[] = [];
+        for (let offset = 0; ; offset += 200) {
+          const page = await apiCall(`${resultsUrl}?limit=200&offset=${offset}`);
+          if (!Array.isArray(page)) throw new Error('Unexpected response when loading test results');
+          allResults.push(...page);
+          if (page.length < 200) break;
+        }
         setRun(runData);
-        setResults(Array.isArray(resultData) ? resultData : []);
+        setResults(allResults);
         const links: Record<string, DefectLink> = {};
         (Array.isArray(defectData) ? defectData : []).forEach(
           (d: { id: string; title: string; testRunResultId: string }) => {
