@@ -219,8 +219,8 @@ Compare sizes within one run, not across runs. The same postgres tag showed 292 
 - [docs/DECISIONS.md](docs/DECISIONS.md): every significant decision and what was learned
 - [docs/SECURITY.md](docs/SECURITY.md): the security model and its limits
 - [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md): what is tested at each level, and what is not
-- [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md): the code review this work follows
+- [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md): historical review findings with a current-status summary
 - [docs/ai-engineering-challenge-brief.md](docs/ai-engineering-challenge-brief.md): the challenge brief
 - The planning documents (schema, endpoints, components, Docker) were written before coding. Where they differ from the code, the code is the source of truth.
 
-**Last updated:** November 27, 2026
+**Last updated:** December 28, 2026
