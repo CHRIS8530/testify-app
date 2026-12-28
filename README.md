@@ -203,6 +203,8 @@ Compare sizes within one run, not across runs. The same postgres tag showed 292 
 
 ## Known limitations
 
+The close-out disposition for these limitations—what is accepted for this delivery and what is deliberately deferred—is recorded in [docs/DELIVERY_SCOPE.md](docs/DELIVERY_SCOPE.md).
+
 - The deployed app has been checked through the browser, but cold-start latency has not been measured.
 - The OpenAPI document has the default title and no description, it does not describe the Bearer token each endpoint needs, and it lists only a 200 response for every endpoint (the API also answers 201, 204, 400, 401, 403 and 404).
 - The browser tests use Chromium only. See [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md) for what is and is not covered.
@@ -220,6 +222,7 @@ Compare sizes within one run, not across runs. The same postgres tag showed 292 
 - [docs/DECISIONS.md](docs/DECISIONS.md): every significant decision and what was learned
 - [docs/SECURITY.md](docs/SECURITY.md): the security model and its limits
 - [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md): what is tested at each level, and what is not
+- [docs/DELIVERY_SCOPE.md](docs/DELIVERY_SCOPE.md): accepted delivery limits and bounded future work
 - [docs/CODE_REVIEW.md](docs/CODE_REVIEW.md): historical review findings with a current-status summary
 - [docs/ai-engineering-challenge-brief.md](docs/ai-engineering-challenge-brief.md): the challenge brief
 - The planning documents (schema, endpoints, components, Docker) were written before coding. Where they differ from the code, the code is the source of truth.
