@@ -12,11 +12,12 @@ The committed database credential described in finding 0.1 was rotated, removed 
 
 The current README, security notes, and test strategy record these remaining limitations:
 
-- Most API tests use the in-memory database; only three run against PostgreSQL. The test strategy also lists gaps in rate-limit, browser, accessibility, load, and email-integration coverage.
+- Most API tests use the in-memory database; 14 run against PostgreSQL. The test strategy also lists gaps in rate-limit, browser, accessibility, load, and email-integration coverage.
 - Member management is incomplete: invitations do not send email, there is no member-list screen or endpoint, and password reset email is mocked with no reset page in the app.
 - The defect title, description, and severity cannot be edited after creation.
 - The global IP rate limit is shared by clients behind the proxy; the per-email sign-in throttle is in memory. Failed sign-ins are not recorded, and there is no central logging or alerting.
 - The OpenAPI document has limited descriptions and response detail. Unhandled 500 responses are not covered by the error-shape filter.
+- The current .NET dependency audit reports a high-severity advisory for transitive `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg); frontend dependency audits reported zero vulnerabilities on December 28, 2026.
 - Cold-start latency and database backup/restore have not been measured or tested.
 
 For the current implementation and its documented limits, use [README.md](../README.md), [SECURITY.md](SECURITY.md), and [TEST_STRATEGY.md](TEST_STRATEGY.md). Any older finding not mentioned above should be checked against those documents and the current code before being treated as open or resolved.

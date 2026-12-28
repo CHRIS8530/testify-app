@@ -40,8 +40,8 @@ flowchart LR
 |---|---|
 | API | C#, .NET 10, ASP.NET Core controllers, Entity Framework Core |
 | Database | PostgreSQL (Neon) |
-| Web | React 19, TypeScript, Vite, react-router v6, plain CSS |
-| API tests | xUnit, mostly on the in-memory database, plus 3 tests on a real PostgreSQL in a Testcontainers container |
+| Web | React 19, TypeScript, Vite, React Router 7.18.8, plain CSS |
+| API tests | xUnit, 187 tests: 173 use the in-memory database and 14 use PostgreSQL in a Testcontainers container |
 | Browser tests | Playwright (Chromium), 8 tests, run locally and in CI |
 | CI | GitHub Actions |
 
@@ -96,13 +96,13 @@ Nothing environment-specific is baked into the code. Settings come from configur
 
 The test levels, what each covers and what is not covered are in [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md).
 
-**API tests** (141 tests, xUnit: 138 on the in-memory database and 3 on a real PostgreSQL in a container):
+**API tests** (187 tests, xUnit: 173 on the in-memory database and 14 on a real PostgreSQL in a container):
 
 ```bash
 dotnet test api.tests
 ```
 
-They cover authorization, the audit log, token handling, input validation, CORS, the pass rate rule, run summaries and the dashboard. New API behaviour is written test first. The 3 PostgreSQL tests need Docker: without it they skip on a laptop, and in CI a missing Docker fails the run.
+They cover authorization, the audit log, token handling, input validation, CORS, the pass rate rule, run summaries and the dashboard. New API behaviour is written test first. The 14 PostgreSQL tests need Docker: without it they skip on a laptop, and in CI a missing Docker fails the run.
 
 **Web app checks:**
 
@@ -206,12 +206,13 @@ Compare sizes within one run, not across runs. The same postgres tag showed 292 
 - The deployed app has been checked through the browser, but cold-start latency has not been measured.
 - The OpenAPI document has the default title and no description, it does not describe the Bearer token each endpoint needs, and it lists only a 200 response for every endpoint (the API also answers 201, 204, 400, 401, 403 and 404).
 - The browser tests use Chromium only. See [docs/TEST_STRATEGY.md](docs/TEST_STRATEGY.md) for what is and is not covered.
-- Most API tests use the in-memory database. Only 3 tests run on a real PostgreSQL (a smoke test, negative paging values, and separate test-run-result pages), so other behaviour that differs between the two is not covered.
+- Most API tests use the in-memory database. 14 run against real PostgreSQL, covering smoke, date handling, deletes, and pagination; other differences between the providers are not fully covered.
 - The test cases, defects, projects, test runs, test-run results and audit log lists have a paging bounds check (limit 1 to 200) and a sort order. Only the audit log returns a total count. The body of an unhandled exception (a 500) is not covered by the error shape filter.
 - Rate limiting is one global limit per IP, and behind a proxy every client shares the proxy's address. Sign in has a per email throttle (5 failures in 15 minutes, then 429), kept in memory, so it resets on a restart and anyone who knows an email can block it for a while.
 - Inviting a member has no screen, and no invitation email is sent. The password reset email is mocked and written to the server log, and its link goes to a page that does not exist. There is no endpoint to list a project's members.
 - A defect's title, description and severity cannot be edited after it is raised.
 - `npm audit` runs on production dependencies in CI. CI fails on high findings and reports non-blocking findings in build tools; Dependabot proposes updates weekly.
+- The current .NET dependency audit reports a high-severity advisory for the transitive `Microsoft.Bcl.Cryptography` 10.0.2 package (GHSA-jhxf-6qff-p2jg). The full and production frontend `npm audit` checks both reported no vulnerabilities on December 28, 2026.
 - More security limitations are listed in [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Documentation
