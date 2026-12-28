@@ -2516,6 +2516,7 @@ The dated decision entries above are preserved as they were written. These notes
 - PR #128, which upgraded React Router to 7.18.8, merged on December 27 with all four required checks passing.
 - PR #129, which added test-run-results pagination, merged on December 28. All four required checks passed on the PR and again on `main`; the outdated “not yet merged” statement in Decision 74 describes only its status at the time of writing.
 - The current API suite has 187 passing tests; 14 use PostgreSQL and the rest use the in-memory provider. The current .NET dependency audit reports a high-severity advisory for transitive `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg). Both full and production frontend `npm audit` runs reported zero vulnerabilities.
+- The delivery close-out accepts the documented challenge/demo limitations without claiming production-readiness. The .NET advisory remains an outstanding security item; backup/restore verification, targeted PostgreSQL coverage expansion, and richer OpenAPI documentation are separate future work. See `docs/DELIVERY_SCOPE.md` for the scope boundary and verification criteria.
 
 ---
 **Note:** This log is living. New decisions will be added as work continues.
