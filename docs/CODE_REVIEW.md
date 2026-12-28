@@ -4,6 +4,23 @@
 **Reviewed commit:** `18ffcbc` (main)
 **Reviewer:** Eric Truter (with Claude Code)
 
+## Current status — 28 December 2026
+
+This is a historical review of the code at `18ffcbc`, not a review of the current application or an active task list. The findings and suggested order below are preserved to show what was found then. Do not treat old file references, reproduction steps, or status claims as current without checking the code and current documentation. The historical instructions for retrieving the exposed credential have been removed; the finding itself and its original date remain.
+
+The committed database credential described in finding 0.1 was rotated, removed from configuration, and scrubbed from git history; it no longer works. The incident and remaining caveat about old commit hashes are recorded in [SECURITY.md](SECURITY.md). Do not retrieve or reuse the historical credential.
+
+The current README, security notes, and test strategy record these remaining limitations:
+
+- Most API tests use the in-memory database; only three run against PostgreSQL. The test strategy also lists gaps in rate-limit, browser, accessibility, load, and email-integration coverage.
+- Member management is incomplete: invitations do not send email, there is no member-list screen or endpoint, and password reset email is mocked with no reset page in the app.
+- The defect title, description, and severity cannot be edited after creation.
+- The global IP rate limit is shared by clients behind the proxy; the per-email sign-in throttle is in memory. Failed sign-ins are not recorded, and there is no central logging or alerting.
+- The OpenAPI document has limited descriptions and response detail. Unhandled 500 responses are not covered by the error-shape filter.
+- Cold-start latency and database backup/restore have not been measured or tested.
+
+For the current implementation and its documented limits, use [README.md](../README.md), [SECURITY.md](SECURITY.md), and [TEST_STRATEGY.md](TEST_STRATEGY.md). Any older finding not mentioned above should be checked against those documents and the current code before being treated as open or resolved.
+
 ---
 
 ## How to use this document
@@ -23,23 +40,18 @@ Work top to bottom. The ordering is deliberate: the top items block everything u
 
 ### 0.1 Rotate the database password. Today.
 
-`api/appsettings.json:10` contains a working Render PostgreSQL password, committed in
-`25a7143` ("feat: configure Render PostgreSQL connection string") and still present at HEAD
-in a public repository.
+At the time of this review, `api/appsettings.json:10` contained a working Render PostgreSQL
+password, committed in `25a7143` ("feat: configure Render PostgreSQL connection string") and
+present at the reviewed HEAD in a public repository.
 
 ```
 Host=dpg-<redacted>.oregon-postgres.render.com;Port=5432;Database=<redacted>;
 Username=<redacted>;Password=<REDACTED - 32 chars, see appsettings.json>;SSL Mode=Require
 ```
 
-The live value is deliberately not reproduced in this document, because this document is itself
-committed to the same public repository. Read it from `api/appsettings.json:10`, or from
-`git show 25a7143 -- api/appsettings.json`, and verify the exposure with:
-
-```bash
-# substitute the password value from appsettings.json; do not paste it into a tracked file
-git log --all --oneline -S '<password-from-appsettings>'
-```
+The live value is deliberately not reproduced in this document. The historical instructions for
+retrieving it have been retired; the exposure and remediation are documented in
+[SECURITY.md](SECURITY.md).
 
 Assume this credential is compromised. Public repositories are scraped continuously by
 automated credential harvesters, usually within minutes of a push.
