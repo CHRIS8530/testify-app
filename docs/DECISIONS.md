@@ -2506,6 +2506,18 @@ The password stopped working on 7 October, so the leftover string in git history
 **Result:** RESOLVED in the working branch; not yet merged. The machine did not have the .NET 10 runtime, so the .NET 10 tests ran on the installed .NET 11 runtime with `DOTNET_ROLL_FORWARD=Major`. Restore also reported the existing `Microsoft.Bcl.Cryptography` 10.0.2 security advisory; it is unrelated to pagination. The pull request's required CI checks still need to pass before merge.
 
 ---
+## Current status addendum — December 28, 2026
+
+The dated decision entries above are preserved as they were written. These notes update only their present-day status:
+
+- The CORS allowlist mentioned as still open in an earlier entry is configured in `Program.cs` with explicit methods and headers, and `CorsMethodsAndHeadersTests` and `CorsTests` cover it.
+- The PostgreSQL delete concerns recorded in Decision 66 were subsequently tested and addressed in Decisions 69–71. The invite's suspected PostgreSQL failure was disproved by `PostgresDateTests`; the audit-log date-filter failure was fixed and tested in Decision 72. The invite still leaves `ProjectMember.CreatedAt` at its default value; the model has a separate `AddedAt` value set by the invite path.
+- Authorization tests now cover project visibility, nested reads, and selected write paths, but do not test every route/method and parent/child ID combination. This remains a test-coverage gap, not an unverified claim that no tests exist.
+- PR #128, which upgraded React Router to 7.18.8, merged on December 27 with all four required checks passing.
+- PR #129, which added test-run-results pagination, merged on December 28. All four required checks passed on the PR and again on `main`; the outdated “not yet merged” statement in Decision 74 describes only its status at the time of writing.
+- The current API suite has 187 passing tests; 14 use PostgreSQL and the rest use the in-memory provider. The current .NET dependency audit reports a high-severity advisory for transitive `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg). Both full and production frontend `npm audit` runs reported zero vulnerabilities.
+
+---
 **Note:** This log is living. New decisions will be added as work continues.
 
 Last updated: December 28, 2026
