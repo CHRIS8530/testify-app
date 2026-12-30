@@ -16,6 +16,12 @@ This records what is accepted for the current challenge delivery and what is del
 
 These are accepted only for the current challenge/showcase delivery. Do not describe the app as having complete production recovery, security, or quality assurance.
 
+## Added at close-out
+
+- A pull request template now exists in `.github/pull_request_template.md` (brief 3.6).
+- The reasoning for the JWT access token plus refresh cookie is written in `docs/SECURITY.md` (brief 3.5).
+
+Still verification work, not yet done: the `API_UPSTREAM` value in Render's dashboard, a check of the live site on the current bundle, a console check for CSP errors, and a cold start measured after the free services have been idle.
 ## Separate follow-up work
 
 1. **Triage the .NET security advisory.** The current package audit reports high-severity `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg) transitively. Identify the parent dependency and a compatible fix or mitigation; verify it with the package audit and required CI before treating the finding as resolved. This is an outstanding security item, not an accepted clean bill of health.
