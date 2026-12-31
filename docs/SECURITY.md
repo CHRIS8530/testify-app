@@ -24,6 +24,25 @@ This describes the code as it is today: what it protects, how, and what it does 
 - `POST /auth/refresh` reads the cookie, retires the used token, issues a new one and returns a new access token and the user. `POST /auth/logout` revokes the token and clears the cookie. Only SHA-256 hashes of tokens are stored.
 - Password reset: `forgot-password` always answers 200, so it does not reveal which emails are registered. The token is valid for 1 hour, works once, and a successful reset revokes every session. Emails are currently mocked and written to the server log.
 
+## Why a JWT access token plus a refresh cookie
+
+The brief asks me to justify how sessions are handled, so here is what I chose and why.
+
+**The choice.** Signing in gives the browser a short-lived JWT access token that lasts 15 minutes and is kept in memory only. A separate refresh token lives in an httpOnly, Secure, SameSite Strict cookie that is only sent to `/api/v1/auth`. The server stores just a SHA-256 hash of it and swaps it for a new one every time it is used.
+
+**Why not keep the JWT in localStorage?** Any script running on the page can read localStorage, so a single XSS bug would hand an attacker a credential. A token held in memory disappears when the tab closes, and because it expires after 15 minutes, a stolen one is not worth much.
+
+**Why not use a cookie for everything?** A cookie that the browser sends on every request opens the door to CSRF. My API calls use an `Authorization` header, which the browser never adds by itself. The cookie only goes to the auth endpoints, and SameSite Strict narrows that further.
+
+**Why not one long-lived JWT?** It cannot be taken back before it expires. The refresh token is stored on the server, so logging out or resetting a password can revoke it straight away.
+
+**What this costs me.**
+- A page reload loses the in-memory token, so the app asks `/auth/refresh` for a new one when it loads.
+- SameSite Strict needs the web app and the API to share one site. That is why nginx proxies `/api` (Decision 52).
+- If a used refresh token is replayed it is rejected, but that does not end the user's other sessions.
+- XSS can still use the in-memory token while the page is open. The Content Security Policy and React's escaping are what defend against that, not where the token is stored.
+
+I checked these points against `AuthController`, `AuthContext`, the nginx config and `TokenSecurityTests`. I have not tested a cross-site request in a browser.
 ## Authorization
 
 - Each project has one owner, the user who created it. Others can be invited as editor or viewer.
